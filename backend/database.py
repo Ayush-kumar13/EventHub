@@ -1,23 +1,62 @@
 import os
 from pathlib import Path
-from sqlalchemy import create_engine
-from sqlalchemy.orm import declarative_base, sessionmaker
 
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker, declarative_base
+from dotenv import load_dotenv
+
+
+# =====================================
+# Load Environment Variables
+# =====================================
+
+ENV_FILE = Path(__file__).resolve().parent / ".env"
+load_dotenv(dotenv_path=ENV_FILE)
 
 DATABASE_URL = os.getenv("DATABASE_URL")
 if not DATABASE_URL:
-    database_path = Path(__file__).resolve().parent / "eventhub.db"
-    DATABASE_URL = f"sqlite:///{database_path}"
-connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
+    raise RuntimeError(
+        f"DATABASE_URL is not set. Add it to {ENV_FILE} or the process environment."
+    )
 
-engine = create_engine(DATABASE_URL, connect_args=connect_args)
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+# =====================================
+# Database Engine
+# =====================================
+
+engine = create_engine(
+    DATABASE_URL,
+    pool_pre_ping=True
+)
+
+
+# =====================================
+# Database Session
+# =====================================
+
+SessionLocal = sessionmaker(
+    autocommit=False,
+    autoflush=False,
+    bind=engine
+)
+
+
+# =====================================
+# Base Class for Models
+# =====================================
+
 Base = declarative_base()
 
 
+# =====================================
+# Database Dependency
+# =====================================
+
 def get_db():
     db = SessionLocal()
+
     try:
         yield db
+
     finally:
         db.close()

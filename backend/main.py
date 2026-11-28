@@ -1,4 +1,5 @@
 import os
+from database import Base, engine, get_db
 from pathlib import Path
 import jwt
 from datetime import datetime, timedelta, timezone
@@ -10,7 +11,8 @@ from database import Base, engine, get_db
 import models
 from schemas import UserLogin, UserCreate, EventCreate ,EventUpdate ,BookingCreate,BookingResponse,BookingConfirmation
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from fastapi.middleware.cors import CORSMiddleware  # 1. Yeh line import karo
+from fastapi.middleware.cors import CORSMiddleware  
+from sqlalchemy import select
 
 
 
@@ -158,6 +160,7 @@ def check_approved_organizer(current_user:models.User=Depends(get_current_user))
 
 def create_token(user_id: int):
     expire = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    
     payload = {
         "sub": str(user_id),
         "exp": expire
@@ -373,7 +376,7 @@ def get_events(
 def delete_event( 
     event_id:int,
     db:Session=Depends(get_db),
-    current_user:models.User=Depends(get_current_user)
+    current_user:models.User=Depends(check_approved_organizer)
 ):
     existing_event=db.query(models.Event).filter(models.Event.id==event_id).first()
     
@@ -382,11 +385,7 @@ def delete_event(
             status_code=404,
             detail="event not found"
         )
-    if existing_event.organizer_id != current_user.id:
-        raise HTTPException(
-            status_code=403,
-            detail="you are not allowed to delete this event"
-        )
+
     if existing_event.is_active==False:
         raise HTTPException(
             status_code=400,
@@ -417,7 +416,7 @@ def delete_event(
 
 #update event deatails
 @app.patch("/events/{event_id}")
-def update_events_here(event_id:int,event_data:EventUpdate,db:Session=Depends(get_db),current_user:models.User=Depends(get_current_user)):
+def update_events_here(event_id:int,event_data:EventUpdate,db:Session=Depends(get_db),current_user:models.User=Depends(check_approved_organizer)):
     existing_event=db.query(models.Event).filter(models.Event.id==event_id).first()
 
     if existing_event is None:
@@ -425,12 +424,22 @@ def update_events_here(event_id:int,event_data:EventUpdate,db:Session=Depends(ge
             status_code=status.HTTP_404_NOT_FOUND,
             detail="event not found"
         )
-    if existing_event.organizer_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="you are not allowed to update this event "
-        )
     updated_event_data=event_data.model_dump(exclude_unset=True)
+
+    if "event_date" in updated_event_data:
+       new_event_date = updated_event_data["event_date"]
+    if new_event_date.tzinfo is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Event date must include a time zone"
+        )
+
+    if new_event_date <= datetime.now(timezone.utc):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Event date must be in the future"
+        )
+
 
     if len(updated_event_data)==0:
         raise HTTPException(
@@ -519,6 +528,12 @@ def create_event(event: EventCreate, db: Session = Depends(get_db), current_user
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Event date must include a time zone"
         )
+    if event.event_date <= datetime.now(timezone.utc):
+        raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="Event date must be in the future"
+    )
+
     new_event = models.Event(
         title=event.title,
         description=event.description,
@@ -590,15 +605,26 @@ def get_my_profile(Current_user: models.User = Depends(get_current_user)):
     return {
         "id": Current_user.id,
         "name": Current_user.name,
-        "email": Current_user.email
+        "email": Current_user.email,
+        "role": Current_user.role,
+        "organizer_status": Current_user.organizer_status,
     }
 
 
 @app.post("/login")
 def login_user(user: UserLogin, db: Session = Depends(get_db)):
     existing_user = db.query(models.User).filter(models.User.email == user.email).first()
-    if (existing_user is None or not password_hash.verify(user.password, existing_user.hashed_password)):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid email or password", headers={"WWW-Authenticate": "Bearer"})
+    if existing_user is None or not password_hash.verify(user.password, existing_user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="invalid email or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if not existing_user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your account has been deactivated",
+        )
     
     access_token = create_token(existing_user.id)
     return {
@@ -985,7 +1011,11 @@ def updating_user(
             status_code=403,
             detail="bad request , you can not modify this user"
         )
-    
+    if user.id == current_user.id and is_active is False:
+       raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="You cannot deactivate your own account"
+    )
     user.is_active=is_active
 
     db.commit()
@@ -1058,41 +1088,68 @@ def getting_all_events(db:Session=Depends(get_db),current_user:models.User=Depen
 
     }
 
-@app.post("/admin/events/{event_id}/bookings")
+@app.post("/events/{event_id}/bookings",status_code=status.HTTP_201_CREATED)
 def create_booking(event_id:int,booking:BookingCreate,db:Session=Depends(get_db),current_user:models.User=Depends(get_current_user)):
-    if current_user.role!="attandee":
-        raise HTTPException(
-            status_code=403,
-            detail="BAD_REQUEST , Only attandee can book "
-        )    
-    event=(
-        db.query(models.Event).filter(models.Event.id==event_id).first()
+
+    if booking.quantity <= 0:
+       raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="Booking quantity must be greater than zero"
     )
+
+    if current_user.role!="attendee":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+        detail="Only attendees can book events"
+    )
+
+    event=(
+        db.query(models.Event).filter(models.Event.id==event_id).with_for_update().first()
+    )
+
     if not event:
         raise HTTPException(
             status_code=404,
             detail="event not found"
         )    
+    
     if not event.is_active:
         raise HTTPException(
             status_code=400,
             detail="This event is not available"
         )
-    if event.avaiable_seats <= 0:
+    
+    if event.available_seats <= 0:
         raise HTTPException(
-            status_code=400,
-            detail="no seats available"
-        )    
+               status_code=status.HTTP_400_BAD_REQUEST,
+
+        detail="No seats available for this event"
+    )    
+    
     if booking.quantity > event.available_seats:
         raise HTTPException(
-            status=400,
-            detail=f"only{event.available_seats}seats are available"
-        )
-    existing_booking=(db.query(models.Booking).filter(
-        models.Booking.user_id==current_user,
-        models.Booking.event_id==event_id,
-        models.Booking.status=="confirmed").first()
-        )
+            status_code=status.HTTP_400_BAD_REQUEST,
+
+        detail=f"Only {event.available_seats} seats are available"
+    )
+
+    existing_booking = (
+    db.query(models.Booking)
+    .filter(
+        models.Booking.user_id == current_user.id,
+        models.Booking.event_id == event_id,
+        models.Booking.status == "confirmed"
+    )
+    .first()
+)
+    
+    if existing_booking:
+      raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="You have already booked this event"
+    )
+      
+   
     total_price=event.price*booking.quantity
     new_booking=models.Booking(
         user_id=current_user.id,
@@ -1101,10 +1158,12 @@ def create_booking(event_id:int,booking:BookingCreate,db:Session=Depends(get_db)
         total_price=total_price,
         status="confirmed"
     )
-    event.available_seats=event.avilable_seats-booking.quantity
-    try:
+    event.available_seats = event.available_seats - booking.quantity
+
+    try :
         db.add(new_booking)
         db.commit()
+        db.refresh(new_booking)
     except Exception:
         db.rollback()
         raise HTTPException(
@@ -1123,16 +1182,29 @@ def create_booking(event_id:int,booking:BookingCreate,db:Session=Depends(get_db)
     )
 
 @app.get("/my-bookings")
-def get_my_bookings(db:Session=Depends(get_db),current_user:models.User=Depends(get_current_user)):
-    
-    user_bookings=(db.query(models.Booking).filter(models.Booking.user_id==current_user.id).order_by(models.Booking.created_at.desc()).all())
+def get_my_bookings(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
 
-    booking_list=[]
+    user_bookings = (
+        db.query(models.Booking)
+        .filter(models.Booking.user_id == current_user.id)
+        .order_by(models.Booking.created_at.desc())
+        .all()
+    )
+
+    booking_list = []
+
     for booking in user_bookings:
-        event=(db.query(models.Event).filter(models.Event.id==booking.event_id).first())
 
+        event = (
+            db.query(models.Event)
+            .filter(models.Event.id == booking.event_id)
+            .first()
+        )
 
-        bookings_details={
+        bookings_details = {
             "booking_id": booking.id,
             "event_id": booking.event_id,
             "event_title": event.title if event else None,
@@ -1142,16 +1214,19 @@ def get_my_bookings(db:Session=Depends(get_db),current_user:models.User=Depends(
             "total_price": booking.total_price,
             "booking_status": booking.status,
             "created_at": booking.created_at
-    }    
+        }
+
         booking_list.append(bookings_details)
-        return {
+
+    return {
         "user_id": current_user.id,
         "user_name": current_user.name,
         "total_bookings": len(user_bookings),
         "bookings": booking_list
+    }  
 
-    }               
-                    
+
+
 @app.get("/bookings/{booking_id}")
 def get_booking_details(booking_id:int,db:Session=Depends(get_db),current_user:models.User=Depends(get_current_user)):
 
@@ -1164,73 +1239,90 @@ def get_booking_details(booking_id:int,db:Session=Depends(get_db),current_user:m
         )
     if current_user.id !=booking.user_id:
         raise HTTPException(
-            status_code=400,
-            detail="bad request you are not allowed to view this booking "
+            status_code=403,
+            detail="You are not allowed to view this booking"
         )
     
     event=(db.query(models.Event).filter(models.Event.id==booking.event_id).first())
+    return {
+    "message": "event successfully fetched",
+    "booking_id": booking.id,
+    "user_id": booking.user_id,
 
-    return{
-        "message":"event succesfully fetched ",
-        "booking_id":booking.id,
-        "user_id":booking.user_id,
-        "event":{
-        "event_id":event.id if event else None,
-        "event_title":event.title if event else None,
+    "event": {
+        "event_id": event.id if event else None,
+        "event_title": event.title if event else None,
         "event_date": event.event_date if event else None
-        },
-        "quantity":booking.quantity,
-        "total_price":booking.total_price,
-        "created_at":booking.created_at
-    }
+    },
 
+    "quantity": booking.quantity,
+    "total_price": booking.total_price,
+    "booking_status": booking.status,
+    "created_at": booking.created_at
+}
+
+    
 @app.patch("/bookings/{booking_id}/cancel")
 def cancel_booking(
-    booking_id:int,
-    db:Session=Depends(get_db),
-    curret_user:models.User=Depends(get_current_user)):
+    booking_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
 
-    booking=(db.query(models.Booking).filter(models.Booking.id==booking_id).first())
+    booking = (
+        db.query(models.Booking)
+        .filter(models.Booking.id == booking_id).with_for_update()
+        .first()
+    )
 
     if booking is None:
         raise HTTPException(
-            status_code=404,
-            detail="Booking not found "
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Booking not found"
         )
-    
-    if booking.user_id!=curret_user.id:
+
+    if booking.user_id != current_user.id:
         raise HTTPException(
-            status_code=403,
-            detail="Forbidden ' you cannot cancel others booking ' "
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You cannot cancel someone else's booking"
         )
-    if booking.status!="confirmed":
+
+    if booking.status != "confirmed":
         raise HTTPException(
-            status_code=400,
-            detail="BAD REQUEST 'this booking is already cancelled ' "
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This booking is already cancelled"
         )
-    booking.status="cancelled"
+
+    event = (
+        db.query(models.Event)
+        .filter(models.Event.id == booking.event_id)
+        .first()
+    )
+
+    booking.status = "cancelled"
+
+    if event:
+        event.available_seats += booking.quantity
 
     try:
         db.commit()
         db.refresh(booking)
+
     except Exception:
         db.rollback()
-    raise HTTPException(
-        status_code=500,
-        detail="Booking cancellation failed"
-
-    )        
-
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Booking cancellation failed"
+        )
 
     return {
-
         "message": "Booking cancelled successfully",
-
         "booking_id": booking.id,
-
-        "booking_status": booking.status
-
+        "booking_status": booking.status,
+        "seats_restored": booking.quantity
     }
+
+
 # =========================================================
 # ORGANIZER EVENT BOOKINGS API
 # =========================================================

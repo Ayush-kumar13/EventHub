@@ -2,7 +2,7 @@ from sqlalchemy import  Boolean,Column, Integer, String,DateTime,ForeignKey,Text
 from sqlalchemy.sql import func
 from database import Base
 from datetime import datetime
-
+from sqlalchemy import CheckConstraint
 class User(Base):
     __tablename__ = "users"
     id=Column(Integer,primary_key=True,index=True)
@@ -22,6 +22,12 @@ class User(Base):
 
 class Event(Base):
     __tablename__="events"
+    __table_args__=(
+        CheckConstraint(
+            "available_seats>=0",name='check_availbale_seats_non_negative'
+        ),CheckConstraint('available_seats<=total_seats',name='check_available_seats_not_exceeded_total'),
+        CheckConstraint('total_seats>0',name='check_total_seats_positive'),
+    )
 
     id=Column(Integer,primary_key=True,index=True)
 
@@ -52,6 +58,12 @@ class Event(Base):
 
 class Booking(Base):
     __tablename__ = "bookings"
+    __table_args__ = (
+         CheckConstraint(
+            "quantity > 0",
+            name="check_booking_quantity_positive"
+        ),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
 

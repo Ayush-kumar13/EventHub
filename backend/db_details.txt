@@ -16,3 +16,25 @@
   "email": "ayush_organizer_1@example.com",
   "role": "organizer",
   "organizer_status": "pending
+
+
+
+
+	
+Response body
+Download
+{
+  "message": "User registerd succesfully",
+  "user_id": 4,
+  "name": "AYUSH",
+  "email": "ayush1@gmail.com",
+  "role": "attendee",
+  "organizer_status": "not_applicable"
+}  
+
+
+ayushattendee1@gmail.com
+1234567890
+
+organizer1@gmail.com
+1234567890
