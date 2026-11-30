@@ -1,69 +1,90 @@
 import React, { useState, useEffect } from 'react'
+
 import api from '../services/api'
+
+import EventCard from '../components/EventCard'
 
 const Events = () => {
 
     const [events, setEvents] = useState([])
 
-    const [loading, setLoading] = useState(false)
+    const [loading, setLoading] = useState(true)
 
-    const [error, setError] = useState("")
-
-    const getEvents = async () => {
-
-        try {
-
-            setLoading(true)
-
-            const response = await api.get('/events')
-
-            setEvents(response.data.events)
-
-        } catch (error) {
-
-            setError("Failed to load events")
-
-            console.log(error)
-
-        } finally {
-
-            setLoading(false)
-
-        }
-
-    }
+    const [error, setError] = useState('')
 
     useEffect(() => {
 
-        getEvents()
+        const fetchEvents = async () => {
+
+            try {
+
+                const response = await api.get('/events')
+
+                setEvents(response.data.events)
+
+            }
+
+            catch (error) {
+
+                console.log(error)
+
+                setError('Unable to fetch events')
+
+            }
+
+            finally {
+
+                setLoading(false)
+
+            }
+
+        }
+
+        fetchEvents()
 
     }, [])
+
+    if (loading) {
+
+        return <h2>Loading events...</h2>
+
+    }
+
+    if (error) {
+
+        return <h2>{error}</h2>
+
+    }
 
     return (
 
         <div>
 
-            <h1>All Events</h1>
+            <h1>Explore Events</h1>
 
-            {loading && <p>Loading events...</p>}
+            {events.length === 0 ? (
 
-            {error && <p>{error}</p>}
+                <p>No events available.</p>
 
-            {events.map((event) => (
+            ) : (
 
-                <div key={event.id}>
+                <div>
 
-                    <h2>{event.title}</h2>
+                    {events.map((event) => (
 
-                    <p>{event.description}</p>
+                        <EventCard
 
-                    <p>{event.location}</p>
+                            key={event.id}
 
-                    <p>Price: ₹{event.price}</p>
+                            event={event}
+
+                        />
+
+                    ))}
 
                 </div>
 
-            ))}
+            )}
 
         </div>
 

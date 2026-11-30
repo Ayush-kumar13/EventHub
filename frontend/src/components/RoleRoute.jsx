@@ -1,11 +1,12 @@
 import React from 'react'
 import { Navigate } from 'react-router-dom'
+import { useAuth } from '../context/AuthContext'
 
 
-const RoleRoute = ({children,allwedRoles}) => {
+const RoleRoute = ({children,allowedRoles}) => {
     const {user,loading}=useAuth()
     if(loading){
-        return<h2>loading</h2>
+        return<h2>loading..</h2>
     }
     if(!user){
         return<Navigate to='/login' replace/>

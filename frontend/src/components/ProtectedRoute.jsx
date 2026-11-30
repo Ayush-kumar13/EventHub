@@ -12,7 +12,7 @@ const ProtectedRoute = ({children}) => {
     if (!token||!user){
         return<Navigate to ='/login' replace/>
     }
-    return (
+  return (
     children
   )
 }

@@ -1,21 +1,28 @@
 import React from 'react'
 import { Link } from 'react-router-dom'
 
-const EventCard = (props) => {
-  return (
-    <div>
-        <hr/>
-        <h2>{props.title}</h2>
-        <p>{props.description}</p>
-        <p>Location:{props.location}</p>
-        <p>Price:{props.price}</p>
-        <Link to ={`/events/${props.event_id}`}>
-        View Details 
-        </Link>
-        <hr/>
-      
-    </div>
-  )
+const EventCard = ({ event }) => {
+
+    return (
+
+        <div>
+
+            <h2>{event.title}</h2>
+
+            <p>{event.description}</p>
+
+            <p>Location: {event.location}</p>
+
+            <p>Price: ₹{event.price}</p>
+
+            <Link to={`/events/${event.id}`}>
+                View Details
+            </Link>
+
+        </div>
+
+    )
+
 }
 
 export default EventCard
