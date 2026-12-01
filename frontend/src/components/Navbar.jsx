@@ -22,6 +22,11 @@ const Navbar = () => {
         {user && user.role === "organizer" && (
           <Link to="/organizer">Organizer Dashboard</Link>
         )}
+        {user &&user.role==='admin'&&(
+          <Link to='/admin'>
+            Admin Dashboard
+          </Link>
+        )}
 
         {user && (
           <>

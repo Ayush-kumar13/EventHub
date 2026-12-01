@@ -133,6 +133,8 @@ const OrganizerDashboard = () => {
                   ? "Deleting..."
                   : "Delete Event"}
               </button>
+              <Link to={'/organizer/bookings'}>
+              view bookings</Link>
 
               <hr />
             </div>
