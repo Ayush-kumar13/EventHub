@@ -145,153 +145,205 @@ const EditEvent = () => {
 
     // Loading screen
     if (loading) {
-        return <h2>Loading event details...</h2>
+        return (
+            <div className="min-h-screen bg-slate-950 text-slate-300 flex items-center justify-center px-4">
+                <h2 className="text-lg font-medium animate-pulse">Loading event details...</h2>
+            </div>
+        )
     }
 
 
     // Event not found or API error
     if (error && !title) {
-        return <h2>{error}</h2>
+        return (
+            <div className="min-h-screen bg-slate-950 text-white py-10 px-4">
+                <div className="max-w-2xl mx-auto rounded-xl bg-slate-900 border border-slate-800 p-6 space-y-4">
+                    <h2 className="text-lg font-semibold text-rose-400">{error}</h2>
+                    <button
+                        type="button"
+                        onClick={() => navigate('/organizer')}
+                        className="rounded-lg bg-slate-800 border border-slate-700 px-4 py-2 text-sm font-medium text-slate-200 hover:border-indigo-500 hover:text-white transition-colors cursor-pointer"
+                    >
+                        Back to Dashboard
+                    </button>
+                </div>
+            </div>
+        )
     }
+
+
+    const inputClass =
+        "w-full rounded-lg bg-slate-800 border border-slate-700 px-3.5 py-2.5 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 transition"
+
+    const labelClass =
+        "block text-sm font-medium text-slate-300 mb-1.5"
 
 
     return (
 
-        <div>
+        <main className="min-h-screen bg-slate-950 text-white py-10 px-4 sm:px-6">
 
-            <h1>Update Event</h1>
+            <div className="max-w-2xl mx-auto rounded-2xl bg-slate-900 border border-slate-800 p-6 sm:p-8 shadow-xl space-y-6">
 
-            <form onSubmit={handleUpdateEvent}>
-
-                {/* Event Title */}
-
-                <div>
-
-                    <label>Event Title</label>
-
-                    <input
-                        type="text"
-                        value={title}
-                        onChange={(event) => setTitle(event.target.value)}
-                        required
-                    />
-
+                <div className="border-b border-slate-800 pb-4">
+                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+                        Update Event
+                    </h1>
+                    <p className="mt-1 text-sm text-slate-400">
+                        Edit your event information, schedule, pricing, or seat capacity.
+                    </p>
                 </div>
 
+                <form onSubmit={handleUpdateEvent} className="space-y-4">
 
-                {/* Description */}
+                    {/* Event Title */}
 
-                <div>
+                    <div>
 
-                    <label>Description</label>
+                        <label className={labelClass}>Event Title</label>
 
-                    <textarea
-                        value={description}
-                        onChange={(event) => setDescription(event.target.value)}
-                        required
-                    />
+                        <input
+                            type="text"
+                            value={title}
+                            onChange={(event) => setTitle(event.target.value)}
+                            required
+                            className={inputClass}
+                        />
 
-                </div>
-
-
-                {/* Location */}
-
-                <div>
-
-                    <label>Location</label>
-
-                    <input
-                        type="text"
-                        value={location}
-                        onChange={(event) => setLocation(event.target.value)}
-                        required
-                    />
-
-                </div>
+                    </div>
 
 
-                {/* Event Date */}
+                    {/* Description */}
 
-                <div>
+                    <div>
 
-                    <label>Event Date and Time</label>
+                        <label className={labelClass}>Description</label>
 
-                    <input
-                        type="datetime-local"
-                        value={event_date}
-                        onChange={(event) => setEventDate(event.target.value)}
-                        required
-                    />
+                        <textarea
+                            rows="4"
+                            value={description}
+                            onChange={(event) => setDescription(event.target.value)}
+                            required
+                            className={inputClass}
+                        />
 
-                </div>
-
-
-                {/* Price */}
-
-                <div>
-
-                    <label>Price</label>
-
-                    <input
-                        type="number"
-                        min="0"
-                        value={price}
-                        onChange={(event) => setPrice(event.target.value)}
-                        required
-                    />
-
-                </div>
+                    </div>
 
 
-                {/* Total Seats */}
+                    {/* Location */}
 
-                <div>
+                    <div>
 
-                    <label>Total Seats</label>
+                        <label className={labelClass}>Location</label>
 
-                    <input
-                        type="number"
-                        min="1"
-                        value={total_seats}
-                        onChange={(event) => setTotalSeats(event.target.value)}
-                        required
-                    />
+                        <input
+                            type="text"
+                            value={location}
+                            onChange={(event) => setLocation(event.target.value)}
+                            required
+                            className={inputClass}
+                        />
 
-                </div>
-
-
-                {/* Error Message */}
-
-                {error && (
-                    <p>{error}</p>
-                )}
+                    </div>
 
 
-                {/* Update Button */}
+                    {/* Event Date */}
 
-                <button
-                    type="submit"
-                    disabled={updating}
-                >
+                    <div>
 
-                    {updating
-                        ? 'Updating Event...'
-                        : 'Save Changes'
-                    }
+                        <label className={labelClass}>Event Date and Time</label>
 
-                </button>
+                        <input
+                            type="datetime-local"
+                            value={event_date}
+                            onChange={(event) => setEventDate(event.target.value)}
+                            required
+                            className={inputClass}
+                        />
+
+                    </div>
 
 
-                <button
-                    type="button"
-                    onClick={() => navigate('/organizer')}
-                >
-                    Cancel
-                </button>
+                    {/* Price & Total Seats Row */}
 
-            </form>
+                    <div className="flex flex-col sm:flex-row gap-4">
 
-        </div>
+                        <div className="flex-1">
+
+                            <label className={labelClass}>Price</label>
+
+                            <input
+                                type="number"
+                                min="0"
+                                value={price}
+                                onChange={(event) => setPrice(event.target.value)}
+                                required
+                                className={inputClass}
+                            />
+
+                        </div>
+
+
+                        <div className="flex-1">
+
+                            <label className={labelClass}>Total Seats</label>
+
+                            <input
+                                type="number"
+                                min="1"
+                                value={total_seats}
+                                onChange={(event) => setTotalSeats(event.target.value)}
+                                required
+                                className={inputClass}
+                            />
+
+                        </div>
+
+                    </div>
+
+
+                    {/* Error Message */}
+
+                    {error && (
+                        <div className="rounded-lg bg-rose-500/15 border border-rose-500/40 px-4 py-3 text-sm text-rose-300">
+                            {error}
+                        </div>
+                    )}
+
+
+                    {/* Form Actions */}
+
+                    <div className="pt-3 flex flex-wrap items-center gap-3">
+
+                        <button
+                            type="submit"
+                            disabled={updating}
+                            className="rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                        >
+
+                            {updating
+                                ? 'Updating Event...'
+                                : 'Save Changes'
+                            }
+
+                        </button>
+
+
+                        <button
+                            type="button"
+                            onClick={() => navigate('/organizer')}
+                            className="rounded-lg border border-slate-700 bg-slate-800 px-5 py-2.5 text-sm font-medium text-slate-200 hover:border-slate-600 hover:text-white transition-colors cursor-pointer"
+                        >
+                            Cancel
+                        </button>
+
+                    </div>
+
+                </form>
+
+            </div>
+
+        </main>
 
     )
 

@@ -77,71 +77,151 @@ const OrganizerDashboard = () => {
 
   // Loading screen
   if (loading) {
-    return <h2>Loading Organizer Dashboard...</h2>;
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-300 flex items-center justify-center px-4">
+        <h2 className="text-lg font-medium animate-pulse">
+          Loading Organizer Dashboard...
+        </h2>
+      </div>
+    );
   }
 
   return (
-    <div>
-      <h1>Organizer Dashboard</h1>
+    <main className="min-h-screen bg-slate-950 text-white py-10 px-4 sm:px-6">
+      <div className="max-w-6xl mx-auto space-y-6">
+        {/* Top Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-800 pb-6">
+          <div>
+            <h1 className="text-3xl font-bold tracking-tight text-white">
+              Organizer Dashboard
+            </h1>
+            <p className="mt-1 text-sm text-slate-400">
+              Manage your events, seat availability, and bookings.
+            </p>
+          </div>
 
-      <h2>My Events</h2>
+          <div className="flex flex-wrap items-center gap-3">
+            <Link
+              to="/organizer/bookings"
+              className="inline-block rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm font-medium text-slate-200 hover:border-indigo-500 hover:text-white transition-colors"
+            >
+              View Bookings
+            </Link>
 
-      <p>Total Events: {events.length}</p>
-
-      {/* Create Event Button */}
-
-      <Link to="/organizer/create-event">Create New Event</Link>
-
-      {/* Error Message */}
-
-      {error && <p>{error}</p>}
-
-      {/* Events List */}
-
-      {events.length === 0 ? (
-        <p>You have not created any events yet.</p>
-      ) : (
-        <div>
-          {events.map((event) => (
-            <div key={event.event_id}>
-              <h3>{event.title}</h3>
-
-              <p>Description: {event.description}</p>
-
-              <p>Location: {event.location}</p>
-
-              <p>Event Date: {event.event_date}</p>
-
-              <p>Price: ₹{event.price}</p>
-
-              <p>Total Seats: {event.total_seats}</p>
-
-              <p>Available Seats: {event.available_seats}</p>
-
-              <p>Status: {event.is_active ? "Active" : "Inactive"}</p>
-
-              {/* Delete Event Button */}
-              <Link to={`/organizer/edit-event/${event.event_id}`}>
-              <button>Edit Event </button>
-              </Link>
-
-              <button
-                onClick={() => handleDeleteEvent(event.event_id)}
-                disabled={deletingEventId === event.event_id}
-              >
-                {deletingEventId === event.event_id
-                  ? "Deleting..."
-                  : "Delete Event"}
-              </button>
-              <Link to={'/organizer/bookings'}>
-              view bookings</Link>
-
-              <hr />
-            </div>
-          ))}
+            <Link
+              to="/organizer/create-event"
+              className="inline-block rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 transition-colors"
+            >
+              Create New Event
+            </Link>
+          </div>
         </div>
-      )}
-    </div>
+
+        {/* Section Title & Total Count */}
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-xl font-semibold text-white">My Events</h2>
+          <span className="rounded-full bg-slate-900 border border-slate-800 px-3 py-1 text-xs font-medium text-indigo-300">
+            Total Events: {events.length}
+          </span>
+        </div>
+
+        {/* Error Message */}
+        {error && (
+          <div className="rounded-lg bg-rose-500/15 border border-rose-500/40 px-4 py-3 text-sm text-rose-300">
+            {error}
+          </div>
+        )}
+
+        {/* Events List */}
+        {events.length === 0 ? (
+          <div className="rounded-xl bg-slate-900 border border-slate-800 p-6 text-sm text-slate-400">
+            You have not created any events yet.
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-5">
+            {events.map((event) => (
+              <div
+                key={event.event_id}
+                className="w-full md:w-[calc(50%-10px)] rounded-xl bg-slate-900 border border-slate-800 p-5 flex flex-col justify-between gap-4 shadow-md hover:border-slate-700 transition-colors"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <h3 className="text-lg font-bold text-white">
+                      {event.title}
+                    </h3>
+
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold shrink-0 border ${
+                        event.is_active
+                          ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
+                          : "bg-slate-800 text-slate-400 border-slate-700"
+                      }`}
+                    >
+                      {event.is_active ? "Active" : "Inactive"}
+                    </span>
+                  </div>
+
+                  <p className="text-sm text-slate-400 leading-relaxed">
+                    {event.description}
+                  </p>
+
+                  <div className="pt-2 border-t border-slate-800 space-y-1 text-sm text-slate-300">
+                    <p>
+                      <span className="text-slate-400">Location:</span>{" "}
+                      {event.location}
+                    </p>
+                    <p>
+                      <span className="text-slate-400">Event Date:</span>{" "}
+                      {event.event_date}
+                    </p>
+                    <p>
+                      <span className="text-slate-400">Price:</span> ₹
+                      {event.price}
+                    </p>
+                    <p>
+                      <span className="text-slate-400">Total Seats:</span>{" "}
+                      {event.total_seats}
+                    </p>
+                    <p>
+                      <span className="text-slate-400">Available Seats:</span>{" "}
+                      {event.available_seats}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Card Actions */}
+                <div className="pt-3 border-t border-slate-800 flex flex-wrap items-center gap-2.5">
+                  <Link
+                    to={`/organizer/edit-event/${event.event_id}`}
+                    className="inline-block rounded-lg bg-indigo-600 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-indigo-500 transition-colors"
+                  >
+                    Edit Event
+                  </Link>
+
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteEvent(event.event_id)}
+                    disabled={deletingEventId === event.event_id}
+                    className="rounded-lg bg-rose-600 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-rose-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  >
+                    {deletingEventId === event.event_id
+                      ? "Deleting..."
+                      : "Delete Event"}
+                  </button>
+
+                  <Link
+                    to="/organizer/bookings"
+                    className="inline-block rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-200 hover:border-indigo-500 hover:text-white transition-colors"
+                  >
+                    View Bookings
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </main>
   );
 };
 

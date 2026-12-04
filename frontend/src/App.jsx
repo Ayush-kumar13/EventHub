@@ -31,7 +31,7 @@ import RoleRoute from "./components/RoleRoute";
 import { AuthProvider } from "./context/AuthContext";
 import EditEvents from "./pages/EditEvents";
 import OrganizerBookings from "./pages/OrganizerBookings";
-
+import AdminUsers from "./pages/AdminUsers";
 const App = () => {
   return (
     <AuthProvider>
@@ -66,11 +66,22 @@ const App = () => {
               </ProtectedRoute>
             }
           />
-          <Route path="/amdin" element={
-            <RoleRoute allowedRoles={['admin']}>
-              <AdminDashboard/>
-            </RoleRoute>
-          }/>
+          <Route
+            path="/amdin"
+            element={
+              <RoleRoute allowedRoles={["admin"]}>
+                <AdminDashboard />
+              </RoleRoute>
+            }
+          />
+          <Route
+            path="/admin/users"
+            element={
+              <RoleRoute allowedRoles={["admin"]}>
+                <AdminUsers />
+              </RoleRoute>
+            }
+          />
 
           <Route
             path="/organizer"
@@ -78,7 +89,8 @@ const App = () => {
               <RoleRoute allowedRoles={["organizer"]}>
                 <OrganizerDashboard />
               </RoleRoute>
-            }/>
+            }
+          />
 
           <Route
             path="/organizer/create-event"
