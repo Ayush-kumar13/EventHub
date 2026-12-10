@@ -13,9 +13,11 @@ from schemas import UserLogin, UserCreate, EventCreate ,EventUpdate ,BookingCrea
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware  
 from sqlalchemy import select
-
-
-
+from contextlib import asynccontextmanager
+from redis_client import redis_client
+from redis_client import set_cache,get_cache,delete_cache,invalidate_event_list_cache
+import hashlib
+import json
 env_file = Path(__file__).resolve().parent / ".env"
 if env_file.is_file():
     for line in env_file.read_text().splitlines():
@@ -44,10 +46,25 @@ with engine.begin() as connection:
             "ALTER TABLE users ADD COLUMN organizer_status VARCHAR NOT NULL DEFAULT 'not_applicable'"
         ))
 
+
+@asynccontextmanager
+async def lifespan(app:FastAPI):
+    try:
+        await redis_client.ping()
+        print("Redis connected succesfully!")
+    except Exception as error:
+        print("Redis connection failed :,error")
+        raise error
+    yield
+    await redis_client.aclose()
+    print("Redis connection close")
+
+
+
+
 app = FastAPI(
-    title="Event hub API",
-    description="Backend API for eventhub event booking platform",
-    version="1.0.0"
+    lifespan=lifespan
+
 )
 
 app.add_middleware(
@@ -176,22 +193,25 @@ def create_token(user_id: int):
 # STEP 11: GET EVENTS WITH SEARCH, FILTER, SORTING AND PAGINATION
 # =========================================================
 
+from fastapi.encoders import jsonable_encoder
+
+
 @app.get("/events")
-def get_events(
-    search: str = None,
-    location: str = None,
-    min_price: int = None,
-    max_price: int = None,
+async def get_events(
+
+    search: str | None = None,
+    location: str | None = None,
+    min_price: int | None = None,
+    max_price: int | None = None,
     sort_by: str = "event_date",
     sort_order: str = "asc",
     page: int = 1,
     page_size: int = 10,
     db: Session = Depends(get_db)
+
 ):
 
-    # -----------------------------------------------------
-    # 1. Basic Validation
-    # -----------------------------------------------------
+    # STEP 1: Basic Validation
 
     if page < 1:
         raise HTTPException(
@@ -217,76 +237,15 @@ def get_events(
             detail="Maximum price cannot be negative"
         )
 
-    if (
-        min_price is not None
-        and max_price is not None
-        and min_price > max_price
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail="Minimum price cannot be greater than maximum price"
-        )
+    if min_price is not None and max_price is not None:
 
-    # -----------------------------------------------------
-    # 2. Database Query Start
-    # -----------------------------------------------------
+        if min_price > max_price:
+            raise HTTPException(
+                status_code=400,
+                detail="Minimum price cannot be greater than maximum price"
+            )
 
-    events_query = db.query(models.Event)
-
-    # Sirf active events dikhane hain
-    events_query = events_query.filter(
-        models.Event.is_active == True
-    )
-
-    # -----------------------------------------------------
-    # 3. Search By Event Title
-    # -----------------------------------------------------
-
-    if search is not None and search.strip() != "":
-        search_text = search.strip()
-
-        events_query = events_query.filter(
-            models.Event.title.ilike(f"%{search_text}%")
-        )
-
-    # -----------------------------------------------------
-    # 4. Filter By Location
-    # -----------------------------------------------------
-
-    if location is not None and location.strip() != "":
-        location_text = location.strip()
-
-        events_query = events_query.filter(
-            models.Event.location.ilike(f"%{location_text}%")
-        )
-
-    # -----------------------------------------------------
-    # 5. Filter By Minimum Price
-    # -----------------------------------------------------
-
-    if min_price is not None:
-        events_query = events_query.filter(
-            models.Event.price >= min_price
-        )
-
-    # -----------------------------------------------------
-    # 6. Filter By Maximum Price
-    # -----------------------------------------------------
-
-    if max_price is not None:
-        events_query = events_query.filter(
-            models.Event.price <= max_price
-        )
-
-    # -----------------------------------------------------
-    # 7. Count Total Matching Events
-    # -----------------------------------------------------
-
-    total_events = events_query.count()
-
-    # -----------------------------------------------------
-    # 8. Sorting
-    # -----------------------------------------------------
+    # STEP 2: Validate Sorting
 
     if sort_by == "event_date":
         sort_column = models.Event.event_date
@@ -300,24 +259,116 @@ def get_events(
     else:
         raise HTTPException(
             status_code=400,
-            detail="Invalid sort_by. Use event_date, price or title"
+            detail="Invalid sort_by"
         )
 
-    if sort_order == "asc":
-        events_query = events_query.order_by(sort_column.asc())
-
-    elif sort_order == "desc":
-        events_query = events_query.order_by(sort_column.desc())
-
-    else:
+    if sort_order not in ["asc", "desc"]:
         raise HTTPException(
             status_code=400,
-            detail="Invalid sort_order. Use asc or desc"
+            detail="Invalid sort_order"
         )
 
-    # -----------------------------------------------------
-    # 9. Pagination
-    # -----------------------------------------------------
+    # STEP 3: Generate Unique Cache Key
+
+    cache_parameters = {
+
+        "search": search.strip().lower() if search else None,
+        "location": location.strip().lower() if location else None,
+        "min_price": min_price,
+        "max_price": max_price,
+        "sort_by": sort_by,
+        "sort_order": sort_order,
+        "page": page,
+        "page_size": page_size
+
+    }
+
+    parameters_string = json.dumps(
+        cache_parameters,
+        sort_keys=True
+    )
+
+    cache_hash = hashlib.sha256(
+        parameters_string.encode()
+    ).hexdigest()
+
+    cache_key = f"events:list:{cache_hash}"
+
+    # STEP 4: Check Redis Cache
+
+    cached_events = await get_cache(cache_key)
+
+    if cached_events is not None:
+
+        print("CACHE HIT")
+
+        return cached_events
+
+    print("CACHE MISS")
+
+    # STEP 5: Database Query
+
+    events_query = db.query(models.Event)
+
+    events_query = events_query.filter(
+        models.Event.is_active.is_(True)
+    )
+
+    # Search
+
+    if search and search.strip():
+
+        search_text = search.strip()
+
+        events_query = events_query.filter(
+            models.Event.title.ilike(f"%{search_text}%")
+        )
+
+    # Location Filter
+
+    if location and location.strip():
+
+        location_text = location.strip()
+
+        events_query = events_query.filter(
+            models.Event.location.ilike(f"%{location_text}%")
+        )
+
+    # Minimum Price
+
+    if min_price is not None:
+
+        events_query = events_query.filter(
+            models.Event.price >= min_price
+        )
+
+    # Maximum Price
+
+    if max_price is not None:
+
+        events_query = events_query.filter(
+            models.Event.price <= max_price
+        )
+
+    # STEP 6: Count Total Events
+
+    total_events = events_query.count()
+
+    # STEP 7: Sorting
+
+    if sort_order == "asc":
+
+        events_query = events_query.order_by(
+            sort_column.asc()
+        )
+
+    else:
+
+        events_query = events_query.order_by(
+            sort_column.desc()
+        )
+
+    # STEP 8: Pagination
 
     records_to_skip = (page - 1) * page_size
 
@@ -328,14 +379,14 @@ def get_events(
         .all()
     )
 
-    # -----------------------------------------------------
-    # 10. Prepare Response
-    # -----------------------------------------------------
+    # STEP 9: Prepare Response
 
     events_list = []
 
     for event in events:
+
         single_event = {
+
             "id": event.id,
             "title": event.title,
             "description": event.description,
@@ -345,35 +396,44 @@ def get_events(
             "total_seats": event.total_seats,
             "available_seats": event.available_seats,
             "organizer_id": event.organizer_id
+
         }
 
         events_list.append(single_event)
 
-    # -----------------------------------------------------
-    # 11. Return Final Response
-    # -----------------------------------------------------
+    total_pages = (
+        total_events + page_size - 1
+    ) // page_size
 
-    total_pages = (total_events + page_size - 1) // page_size
+    response_data = {
 
-    return {
         "total_events": total_events,
         "page": page,
         "page_size": page_size,
         "total_pages": total_pages,
         "events": events_list
+
     }
 
+    # STEP 10: Convert Data into JSON-Compatible Format
 
+    cache_data = jsonable_encoder(response_data)
 
+    # STEP 11: Store Response in Redis
 
+    await set_cache(
+        cache_key,
+        cache_data,
+        expiration_time=300
+    )
 
+    # STEP 12: Return Response
 
-
-
+    return response_data
 #DELETE EVENT
 
 @app.delete("/events/{event_id}")
-def delete_event( 
+async def delete_event( 
     event_id:int,
     db:Session=Depends(get_db),
     current_user:models.User=Depends(check_approved_organizer)
@@ -397,6 +457,7 @@ def delete_event(
     try:
         db.commit()
         db.refresh(existing_event)
+        await invalidate_event_list_cache()
     except Exception:
         db.rollback() 
         raise HTTPException(
@@ -416,7 +477,7 @@ def delete_event(
 
 #update event deatails
 @app.patch("/events/{event_id}")
-def update_events_here(event_id:int,event_data:EventUpdate,db:Session=Depends(get_db),current_user:models.User=Depends(check_approved_organizer)):
+async def update_events_here(event_id:int,event_data:EventUpdate,db:Session=Depends(get_db),current_user:models.User=Depends(check_approved_organizer)):
     existing_event=db.query(models.Event).filter(models.Event.id==event_id).first()
 
     if existing_event is None:
@@ -478,6 +539,7 @@ def update_events_here(event_id:int,event_data:EventUpdate,db:Session=Depends(ge
     try:
         db.commit()
         db.refresh(existing_event)   
+        await invalidate_event_list_cache()
     except Exception:
         db.rollback()
         raise HTTPException(
@@ -522,7 +584,7 @@ def update_events_here(event_id:int,event_data:EventUpdate,db:Session=Depends(ge
 # CREATE EVENT
 
 @app.post("/events", status_code=status.HTTP_201_CREATED)
-def create_event(event: EventCreate, db: Session = Depends(get_db), current_user: models.User = Depends(check_approved_organizer)):
+async def create_event(event: EventCreate, db: Session = Depends(get_db), current_user: models.User = Depends(check_approved_organizer)):
     if event.event_date.tzinfo is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -547,6 +609,7 @@ def create_event(event: EventCreate, db: Session = Depends(get_db), current_user
     db.add(new_event)
     db.commit()
     db.refresh(new_event)
+    await invalidate_event_list_cache()
 
     return {
         "message": "event created succesfully",
@@ -1089,7 +1152,7 @@ def getting_all_events(db:Session=Depends(get_db),current_user:models.User=Depen
     }
 
 @app.post("/events/{event_id}/bookings",status_code=status.HTTP_201_CREATED)
-def create_booking(event_id:int,booking:BookingCreate,db:Session=Depends(get_db),current_user:models.User=Depends(get_current_user)):
+async def create_booking(event_id:int,booking:BookingCreate,db:Session=Depends(get_db),current_user:models.User=Depends(get_current_user)):
 
     if booking.quantity <= 0:
        raise HTTPException(
@@ -1164,6 +1227,7 @@ def create_booking(event_id:int,booking:BookingCreate,db:Session=Depends(get_db)
         db.add(new_booking)
         db.commit()
         db.refresh(new_booking)
+        await invalidate_event_list_cache()
     except Exception:
         db.rollback()
         raise HTTPException(
@@ -1263,7 +1327,7 @@ def get_booking_details(booking_id:int,db:Session=Depends(get_db),current_user:m
 
     
 @app.patch("/bookings/{booking_id}/cancel")
-def cancel_booking(
+async def cancel_booking(
     booking_id: int,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
@@ -1307,6 +1371,7 @@ def cancel_booking(
     try:
         db.commit()
         db.refresh(booking)
+        await invalidate_event_list_cache
 
     except Exception:
         db.rollback()
@@ -1409,3 +1474,21 @@ def get_organizer_bookings(
 
     
 
+@app.get('/test-redis')
+async def test_redis():
+
+    event_data={
+        "id":101,
+        "title":"Python Workshop",
+        "price":499,
+        "location":"Noida"
+    } 
+  
+
+    await set_cache("event:101",event_data)
+
+    cached_event=await get_cache("event:101")
+    return{
+        "message":"Redis working successfully",
+        "event":cached_event
+    }
