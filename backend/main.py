@@ -417,13 +417,14 @@ async def get_events(
 
     # STEP 10: Convert Data into JSON-Compatible Format
 
-    cache_data = jsonable_encoder(response_data)
+   ## # hn ese bhi encode kr skte h wase hum 
+    # cache_data = jsonable_encoder(response_data)
 
     # STEP 11: Store Response in Redis
 
     await set_cache(
         cache_key,
-        cache_data,
+        response_data,
         expiration_time=300
     )
 

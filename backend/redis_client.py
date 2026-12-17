@@ -15,7 +15,7 @@ async def test_redis_connection():
         print("Redis connection failed:",error)    
 
 async def set_cache(key,json_data,expiration_time=300):
-    json_data=json.dumps(json_data) 
+    json_data=json.dumps(json_data,default=str) 
     await redis_client.set(
         key,json_data,ex=expiration_time
     ) 
