@@ -16,6 +16,7 @@ from sqlalchemy import select
 from contextlib import asynccontextmanager
 from redis_client import redis_client
 from redis_client import set_cache,get_cache,delete_cache,invalidate_event_list_cache
+from redis.exceptions import RedisError
 import hashlib
 import json
 env_file = Path(__file__).resolve().parent / ".env"
@@ -52,9 +53,8 @@ async def lifespan(app:FastAPI):
     try:
         await redis_client.ping()
         print("Redis connected succesfully!")
-    except Exception as error:
-        print("Redis connection failed :,error")
-        raise error
+    except RedisError as error:
+        logger.warning("Redis connection failed :%s",error)
     yield
     await redis_client.aclose()
     print("Redis connection close")
