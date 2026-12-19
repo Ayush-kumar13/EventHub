@@ -1,21 +1,35 @@
 import redis.asyncio as redis
 import json
 import logging
+import os
 from redis.exceptions import RedisError
+from dotenv import load_dotenv
+
+load_dotenv()
+
 logger=logging.getLogger(__name__)
+REDIS_HOST=os.getenv("REDIS_HOST","localhost")
+REDIS_PORT=int(os.getenv("REDIS_PORT",6379))
+REDIS_MAX_CONNECTIONS=int(os.getenv("REDIS_MAX_CONNECTIONS",50))
+REDIS_PASSWORD=os.getenv("REDIS_PASSWORD")or None
 
+redis_pool=redis.ConnectionPool(
+    host=REDIS_HOST,
+    port=REDIS_PORT,
+    password=REDIS_PASSWORD,
+    decode_responses=True,
+    max_connections=REDIS_MAX_CONNECTIONS
+
+)
 redis_client=redis.Redis(
-    host="localhost",
-    port=6379,
-    decode_responses=True
-
+    connection_pool=redis_pool
 )
 
 async def test_redis_connection():
     try:
         response=await redis_client.ping()
         print("Redis connected sucessfully !")
-    except Exception as error:
+    except RedisError as error:
         print("Redis connection failed:",error)    
 
 async def set_cache(key,json_data,expiration_time=300):

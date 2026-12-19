@@ -14,8 +14,10 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware  
 from sqlalchemy import select
 from contextlib import asynccontextmanager
-from redis_client import redis_client
+from redis_client import redis_client,logger
 from redis_client import set_cache,get_cache,delete_cache,invalidate_event_list_cache
+
+
 from redis.exceptions import RedisError
 import hashlib
 import json
@@ -46,7 +48,6 @@ with engine.begin() as connection:
         connection.execute(text(
             "ALTER TABLE users ADD COLUMN organizer_status VARCHAR NOT NULL DEFAULT 'not_applicable'"
         ))
-
 
 @asynccontextmanager
 async def lifespan(app:FastAPI):
@@ -1372,7 +1373,6 @@ async def cancel_booking(
     try:
         db.commit()
         db.refresh(booking)
-        await invalidate_event_list_cache
 
     except Exception:
         db.rollback()
@@ -1380,6 +1380,11 @@ async def cancel_booking(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Booking cancellation failed"
         )
+    # Cache invalidation commit ke baad, best-effort (taaki DB state corrupt na lage)
+    try:
+        await invalidate_event_list_cache()
+    except RedisError as error:
+        return None  # ya logger.warning(...)
 
     return {
         "message": "Booking cancelled successfully",
