@@ -293,7 +293,7 @@ async def get_events(
         parameters_string.encode()
     ).hexdigest()
 
-    cache_key = f"events:list:{cache_hash}"
+    cache_key = f"eventhub:v1:events:list:{cache_hash}"
 
     # STEP 4: Check Redis Cache
 

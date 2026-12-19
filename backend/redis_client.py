@@ -68,7 +68,7 @@ async def delete_cache(key):
 async def invalidate_event_list_cache():  
     try:
         async for cache_key in redis_client.scan_iter(
-        match="events:list:*"):
+        match="eventhub:v1:events:list:*"):
             await redis_client.delete(cache_key)
             print ("Event list cache invalidate successfully !")  
     except RedisError as error:
