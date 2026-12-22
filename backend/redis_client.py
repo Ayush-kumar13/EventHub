@@ -4,7 +4,7 @@ import logging
 import os
 from redis.exceptions import RedisError
 from dotenv import load_dotenv
-
+import uuid
 load_dotenv()
 
 logger=logging.getLogger(__name__)
@@ -25,6 +25,18 @@ redis_client=redis.Redis(
     connection_pool=redis_pool
 )
 
+
+RATE_LIMIT_SCRIPT="""
+local current_requests= redis.call("INCR",KEYS[1])
+if current_requests==1 then
+current_requests=redis.call("EXPIRE",KEYS[1],ARGV[1])
+end
+local remaining_time=redis.call("TTL",KEYS[1])
+return{ current_requests,remaining_time}
+
+"""
+
+
 async def test_redis_connection():
     try:
         response=await redis_client.ping()
@@ -36,7 +48,7 @@ async def set_cache(key,json_data,expiration_time=300):
     try:
         json_data=json.dumps(json_data,default=str) 
         await redis_client.set(
-        key,json_data,ex=expiration_time
+        key,json_data,ex=expiration_time,
     )
     except RedisError as error:
         logger.warning("REDIS SET failed:%s",error) 
@@ -75,3 +87,104 @@ async def invalidate_event_list_cache():
         logger.warning("REDIS invalidation failed:%s",error)
 
     
+
+
+async def aquire_lock(lock_key,expiration_time=10):
+    lock_token=str(uuid.uuid4())
+    try:
+        lock_aquired=await redis_client.set(
+            lock_key,
+            lock_token,
+            nx=True,
+            ex=expiration_time
+        )
+        if lock_aquired:
+            return lock_token   
+        return None
+    except RedisError as error:
+        logger.warning("Redis lock failed :%s",error)
+        return None
+
+
+
+async def release_lock(lock_key,lock_token):
+    release_script="""
+    if redis.call("GET",KEYS[1])==ARGV[1]then
+    return redis.call("DEL",KEYS[1])
+    else
+    return 0
+    end
+    """
+    try:
+        await redis_client.eval(release_script,1,lock_key,lock_token
+                                )
+    except RedisError as error:
+        logger.warning("Redis lock release failed:%s",error)    
+        
+        
+        
+        
+        
+async def get_cache_statistics ():
+    try:
+        redis_info=await redis_client.info("stats")
+       
+        cache_hits =redis_info.get("keyspace_hits",0)
+       
+        cache_misses=redis_info.get("keyspace_misses",0)
+       
+        total_requests=cache_hits+cache_misses
+       
+        if total_requests==0:
+           hit_ratio=0         
+        else:
+           hit_ratio=(
+               cache_hits/total_requests
+           )*100
+        return {
+
+            "cache_hits": cache_hits,
+
+            "cache_misses": cache_misses,
+
+            "total_requests": total_requests,
+
+            "cache_hit_ratio": round(hit_ratio, 2)
+
+        }
+
+    except RedisError as error:
+
+        logger.warning(
+
+            "Unable to fetch Redis statistics: %s",
+
+            error
+
+        )
+
+        return None
+    
+async def check_rate_limit(key,limit,window_seconds):
+    try:
+        result =await redis_client.eval(
+            RATE_LIMIT_SCRIPT,
+            1,key,
+            window_seconds
+        )
+        current_requests=int(result[0])
+        remaining_time=int(result[1])
+        
+        if current_requests > limit:
+            return{
+                "allowed":False,
+                "retry_after":max(0,remaining_time)
+            }
+        return{
+            "allowed":True,
+            "remaining":limit-current_requests,
+            "retry_after":0
+        } 
+    except RedisError as error:
+        logger.warning("Redis Rate Limiting failed:%s",error)
+        raise       

@@ -3,7 +3,7 @@ from database import Base, engine, get_db
 from pathlib import Path
 import jwt
 from datetime import datetime, timedelta, timezone
-from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi import FastAPI, Depends, HTTPException, status,Request
 from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
 from pwdlib import PasswordHash
@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from contextlib import asynccontextmanager
 from redis_client import redis_client,logger
-from redis_client import set_cache,get_cache,delete_cache,invalidate_event_list_cache
+from redis_client import set_cache,get_cache,delete_cache,invalidate_event_list_cache,check_rate_limit
 
 
 from redis.exceptions import RedisError
@@ -302,6 +302,7 @@ async def get_events(
     if cached_events is not None:
 
         print("CACHE HIT")
+        
 
         return cached_events
 
@@ -1498,3 +1499,29 @@ async def test_redis():
         "message":"Redis working successfully",
         "event":cached_event
     }
+    
+
+@app.get("/test-rate-limit")
+async def test_rate_limit(request:Request):
+    user_ip=request.client.host
+    
+    result=await check_rate_limit(
+        key=f"eventhub:v1:rate-limit:test:{user_ip}",
+        limit=5,
+        window_seconds=60
+    )
+    if not result["allowed"]:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many requests .Try again later",
+            headers={
+                "Retry-After ":str(result["retry_after"])
+            }
+        )
+    return {
+        "message":"Request allowed",
+        "remaining_requests":result["remaining"]
+    }
+    
+    
+
