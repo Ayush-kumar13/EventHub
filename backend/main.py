@@ -15,8 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from contextlib import asynccontextmanager
 from redis_client import redis_client,logger
-from redis_client import set_cache,get_cache,delete_cache,invalidate_event_list_cache,check_rate_limit
-
+from redis_client import set_cache,get_cache,delete_cache,invalidate_event_list_cache,check_rate_limit,set_hash,get_hash,update_hash_field,add_to_queue, get_from_queue
 
 from redis.exceptions import RedisError
 import hashlib
@@ -188,6 +187,64 @@ def create_token(user_id: int):
 
 
 
+
+def create_rate_limit_dependency(limit, window_seconds, route_name):
+
+    async def rate_limit_check(request: Request):
+
+        user_ip = request.client.host if request.client else "unknown"
+
+        try:
+            result = await check_rate_limit(
+                key=f"eventhub:v1:rate-limit:{route_name}:{user_ip}",
+                limit=limit,
+                window_seconds=window_seconds
+            )
+
+        except RedisError:
+            raise HTTPException(
+                status_code=503,
+                detail="Rate limiting service is temporarily unavailable."
+            )
+
+        if not result["allowed"]:
+            raise HTTPException(
+                status_code=429,
+                detail="Too many requests. Please try again later.",
+                headers={
+                    "Retry-After": str(result["retry_after"])
+                }
+            )
+
+    return rate_limit_check
+
+
+
+
+
+
+
+
+
+
+
+
+
+        
+
+
+
+login_rate_limit=create_rate_limit_dependency(
+    limit=5,
+    window_seconds=60,
+    route_name="login"
+)
+register_rate_limit=create_rate_limit_dependency(
+    
+    limit=3,
+    window_seconds=60,
+    route_name="register",
+)
 
 #sort
 # =========================================================
@@ -678,7 +735,7 @@ def get_my_profile(Current_user: models.User = Depends(get_current_user)):
 
 
 @app.post("/login")
-def login_user(user: UserLogin, db: Session = Depends(get_db)):
+def login_user(user: UserLogin, db: Session = Depends(get_db), _: None=Depends(login_rate_limit)):
     existing_user = db.query(models.User).filter(models.User.email == user.email).first()
     if existing_user is None or not password_hash.verify(user.password, existing_user.hashed_password):
         raise HTTPException(
@@ -701,7 +758,7 @@ def login_user(user: UserLogin, db: Session = Depends(get_db)):
 
 # register 
 @app.post("/register", status_code=status.HTTP_201_CREATED)
-def register_user(user: UserCreate, db: Session = Depends(get_db)):
+def register_user(user: UserCreate, db: Session = Depends(get_db), _:None=Depends(register_rate_limit)):
     existing_user = db.query(models.User).filter(models.User.email == user.email).first()
     if existing_user:
         raise HTTPException(
@@ -1525,3 +1582,72 @@ async def test_rate_limit(request:Request):
     
     
 
+@app.get("/test-redis-hash")
+async def test_redis_hash():
+    event_data={
+        "title":"Python Workshop",
+        "location":"Noida",
+        "price":"499",
+        "available_seats":"100"
+    }
+    await set_hash(
+        "eventhub:v1:event:101",
+        event_data
+    )
+    cached_event=await get_hash(
+        "eventhub:v1:event:101"
+    )
+    await update_hash_field(
+        "eventhub:v1:event:101",
+        "price",
+        "599"
+    )
+    update_event=await get_hash(
+        "eventhub:v1:event:101"
+    )
+    return {
+        "original_data":cached_event,
+        "update_data":update_event
+    }
+    
+    
+    
+    
+    
+    
+    
+@app.post("/test-redis-queue")
+async def test_redis_queue():
+    email_task={
+        "email":"user@example.com",
+        "subject":"Booking Confirmation",
+        "message":"Your event booking is successful ."
+    }
+    result=await add_to_queue(
+        "eventhub:v1:email:queue",
+        email_task
+   
+    )
+    if not result :
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to add email task to queue"
+        )
+    return {
+            "message":"Email task added successfully "
+        }
+    
+    
+@app.get("/test-redis-worker")
+async def test_redis_worker():
+    email_task=await get_from_queue(
+        "eventhub:v1:email:queue"
+    )    
+    if email_task is None:
+        return {
+            "message":"No tasks available"
+        }
+    return{
+        "message":"Task recieved by worker ",
+        "task":email_task
+    }    

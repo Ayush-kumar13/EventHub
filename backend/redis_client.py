@@ -188,3 +188,56 @@ async def check_rate_limit(key,limit,window_seconds):
     except RedisError as error:
         logger.warning("Redis Rate Limiting failed:%s",error)
         raise       
+
+
+
+async def set_hash(key,data):
+    try:
+        await redis_client.hset(key,mapping=data)
+        return True
+    except RedisError as error:
+        logger.error("Redis Hash SET failed:%s",error)
+        return False
+
+async def get_hash(key):
+    try:
+        hash_data=await redis_client.hgetall(key)
+        if not hash_data:
+            return None
+        return hash_data
+    except RedisError as error:
+        logger.error("Redis Hash GET Failed %s",error)
+ 
+ 
+async def update_hash_field(key,field,value):
+    try:
+        await redis_client.hset(key,field,value)
+        return True
+    except RedisError as error:
+        logger.error("Redis Hash UPDATE failed:%s",error)
+        return False
+
+
+
+
+
+async def add_to_queue(queue_name,task_data):
+    try:
+        json_data=json.dumps(task_data ,default=str)
+        await redis_client.lpush(queue_name,json_data)
+        return True
+    except RedisError as error:
+        logger.error("Redis queue push failed:%s",error)
+        return False
+
+async def get_from_queue(queue_name):
+    try:
+        task_data=await redis_client.brpop(
+            queue_name,timeout=5
+        )
+        if task_data is None:
+            return None
+        return json.loads(task_data[1])
+    except RedisError as error:
+        logger.error("Redis queue pop failed : %s",error)
+        return None
