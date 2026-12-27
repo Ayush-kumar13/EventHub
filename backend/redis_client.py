@@ -241,3 +241,99 @@ async def get_from_queue(queue_name):
     except RedisError as error:
         logger.error("Redis queue pop failed : %s",error)
         return None
+    
+    
+    
+    
+  
+    
+async def add_to_set(key,data):
+    try:
+        result =await redis_client.sadd(
+            key,data
+        )
+        return result==1
+    except RedisError as error:
+        logger.warning("Redis SET ADD failed %s ",error)
+        return False
+
+
+
+
+async def check_set_member(key,value):
+    try:
+        result=await redis_client.sismember(
+            key,value
+        )
+        if result is not None:
+            return result       
+    except RedisError as error:
+        logger.error("Redis Failed check_set_member:%s",error)        
+        
+        
+async def remove_from_set(key,value)   :
+    try:
+        result=await redis_client.srem(key,value)
+        return result==1
+    except RedisError as error:
+        logger.error("Redis SET REMOVE failed:%s",error)
+        return False     
+
+
+async def count_set_members(key):
+    try:
+        result=await redis_client.scard(key)
+        return result
+    except RedisError as error:
+        logger.error("Redis SET COUNT failed :%s",error)
+        return None
+    
+ 
+async def add_to_sorted_set(key,member,score):
+    try:
+        await redis_client.zadd(
+            key,{member:score}
+        )
+        return True   
+    except RedisError as error:
+        logger.error("Sorted set ADD failed:%s",error)
+        return False
+
+async def increase_sorted_set_score(key,member,amount):
+    try:
+        result=await redis_client.zincrby(
+            key,amount,member
+        )
+        return result
+    except RedisError as error:
+        logger.error("Sorted set INCREMENT failed: %s",error)
+        return None
+    
+async def get_top_ranked_members(key,limit=10):
+    try:
+        result=await redis_client.zrevrange(
+            key,0,limit-1,withscores=True
+        )
+        ranked_members=[]
+        rank=1
+        for member,score in result:
+            ranked_members.append({
+                "rank":rank,
+                "event_id":member,
+                "score":score
+            })
+            rank+=1
+        return ranked_members
+    except RedisError as error:
+        logger.error("Sorted Set GET failed: %s", error)
+        return None       
+    
+async def increase_sorted_set_score(key,member,amount):    
+    try:
+        result=await redis_client.zincrby(
+            key,amount,member
+        )
+        return result
+    except RedisError as error:
+        logger.error("Sorted Set INCREMENT failed:%s",error)
+        return None

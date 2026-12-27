@@ -15,9 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from contextlib import asynccontextmanager
 from redis_client import redis_client,logger
-from redis_client import set_cache,get_cache,delete_cache,invalidate_event_list_cache,check_rate_limit,set_hash,get_hash,update_hash_field,add_to_queue, get_from_queue
-
-from redis.exceptions import RedisError
+from redis_client import set_cache,get_cache,delete_cache,invalidate_event_list_cache,check_rate_limit,set_hash,get_hash,update_hash_field,add_to_queue, get_from_queue,add_to_set,check_set_member,remove_from_set,count_set_members,add_to_sorted_set,increase_sorted_set_score,get_top_ranked_members
 import hashlib
 import json
 env_file = Path(__file__).resolve().parent / ".env"
@@ -1651,3 +1649,55 @@ async def test_redis_worker():
         "message":"Task recieved by worker ",
         "task":email_task
     }    
+ 
+ 
+@app.get("/test-redis-set")
+async def test_redis_set():
+
+    attendees_key = "eventhub:v1:event:101:attendees"
+
+    # Add users
+    await add_to_set(attendees_key, "user1")
+    await add_to_set(attendees_key, "user2")
+    await add_to_set(attendees_key, "user3")
+
+    # Try adding duplicate user
+    duplicate_user = await add_to_set(
+        attendees_key,
+        "user1"
+    )
+
+    # Check user
+    user_exists = await check_set_member(
+        attendees_key,
+        "user1"
+    )
+
+    # Count attendees
+    total_attendees = await count_set_members(
+        attendees_key
+    )
+
+    return {
+        "duplicate_user_added": duplicate_user,
+        "user1_exists": user_exists,
+        "total_attendees": total_attendees
+    }
+    
+@app.get("/test-redis-sorted-set")
+async def test_redis_sorted_set():
+    ranking_key = "eventhub:v1:popular-events"
+    await add_to_sorted_set(ranking_key,"101",150)
+    await add_to_sorted_set(ranking_key, "102", 250)
+    await add_to_sorted_set(ranking_key, "103", 100)
+    
+    await increase_sorted_set_score(
+           ranking_key,101,10
+    )
+    top_events=await get_top_ranked_members(
+        ranking_key,
+        limit=10
+    )
+    return {
+        "top_events":top_events
+    }
